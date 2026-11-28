@@ -16,9 +16,10 @@
 
 The runner starts `lerobot-medkit-rollout` for each attempt (see
 episode_runner.py): `lerobot-rollout` with lerobot-medkit attached, LeRobot
-driving the arm through the `so101_ros` robot plugin. ros2_medkit is the stock
-gateway with the `lerobot` plugin, which shows each LeRobot lerobot-medkit
-watches as a component.
+driving the arm through the `so101_ros` robot plugin. `camera_monitor` watches
+the camera topics from the ROS 2 side. ros2_medkit is the stock gateway with
+the `lerobot` plugin, which shows each LeRobot lerobot-medkit watches as a
+component, the fault manager, and the diagnostic bridge.
 
 Arguments:
   num_episodes  attempts per campaign (default 10)
@@ -99,6 +100,28 @@ def generate_launch_description():
                 condition=IfCondition(LaunchConfiguration('medkit')),
             ),
             Node(
+                package='ros2_medkit_fault_manager',
+                executable='fault_manager_node',
+                name='fault_manager',
+                output='screen',
+                parameters=[os.path.join(config, 'fault_manager.yaml')],
+                condition=IfCondition(LaunchConfiguration('medkit')),
+            ),
+            Node(
+                package='ros2_medkit_diagnostic_bridge',
+                executable='diagnostic_bridge_node',
+                name='diagnostic_bridge',
+                output='screen',
+                parameters=[os.path.join(config, 'diagnostic_bridge.yaml')],
+                condition=IfCondition(LaunchConfiguration('medkit')),
+            ),
+            Node(
+                package='lerobot_so101_example',
+                executable='camera_monitor',
+                name='camera_monitor',
+                output='screen',
+            ),
+            Node(
                 package='lerobot_so101_example',
                 executable='so101_sim_node',
                 name='so101_sim',
@@ -128,6 +151,7 @@ def generate_launch_description():
                         'rollout_command': rollout_command(config),
                         'checkpoint': f'{policy}@{revision}' if revision else policy,
                         'results_file': LaunchConfiguration('results_file'),
+                        'component_id': f"{os.environ.get('ROBOT_ID', 'so101')}-lerobot",
                     }
                 ],
             ),
