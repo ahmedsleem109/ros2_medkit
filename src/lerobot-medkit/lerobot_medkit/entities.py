@@ -34,6 +34,11 @@ def _entity_id(text):
     return re.sub(r'[^A-Za-z0-9_-]+', '_', str(text)).strip('_')[:240] or 'lerobot'
 
 
+def code_prefix(config, component):
+    """`config.code_prefix`, else the component id in capitals with `_` for anything else."""
+    return config.code_prefix or re.sub(r'[^A-Z0-9]+', '_', component.upper()).strip('_')
+
+
 def component_id(config, robot=None):
     """`config.component_id`, else `<robot id>-lerobot`, else `lerobot`."""
     if config.component_id:
