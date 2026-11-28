@@ -24,3 +24,10 @@ lerobot_medkit:
     identical_frames: 30    # 0: off
     severity: error
     sources: {}             # camera name -> entity; empty: robot.camera_sources, else the component
+  # What the policy got and did, on topics of the policy app, for recordings:
+  # observation/state, observation/images/<name> (float32 after preprocessing),
+  # action (robot units), inference_ms, under /lerobot/<component id, - as _>.
+  topics:
+    enabled: true
+    namespace: ""
+    image_every: 10         # processed images are ~0.9 MB per 320x240 frame
