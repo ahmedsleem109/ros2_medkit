@@ -118,6 +118,28 @@ inside each model inference (`inference_delay_ms`), or with the robot's `send_ac
 raising `ConnectionError` after some steps (`robot_failure_after_steps`, a runner
 parameter: `ros2 param set /episode_runner robot_failure_after_steps 10`).
 
+## Recordings
+
+The fault manager keeps one recording (MCAP) per confirmed fault, with 60 s before it and
+2 s after (`config/fault_manager.yaml`). Each recording has both sides of the fault:
+
+- the robot's ROS 2 topics: joint states and commands, the compressed camera images, the
+  task status, `/diagnostics`;
+- what the LeRobot policy got and did, from lerobot-medkit on the policy app:
+  `/lerobot/so101_lerobot/observation/state` and `/observation/images/<camera>` after
+  preprocessing (images every 10 steps, `config/lerobot_medkit.yaml`), `/action` in robot
+  units before the robot plugin, and `/inference_ms`.
+
+Each failed attempt confirms `EPISODE_FAILED` again, so each has a recording of its own.
+The LeRobot topics exist only while `lerobot-medkit-rollout` runs, so the fault manager
+records every topic as it appears (`topics: all`), less the raw camera images.
+
+```bash
+curl -s localhost:8080/api/v1/components/so101-lerobot/bulk-data/rosbags | \
+  jq '.items[] | {id, size, codes: ."x-medkit".fault_codes}'
+curl -OJ localhost:8080/api/v1/components/so101-lerobot/bulk-data/rosbags/<id>
+```
+
 ## The robot plugin
 
 `lerobot_robot_so101_ros` is a pip package whose name starts with `lerobot_robot_`, so

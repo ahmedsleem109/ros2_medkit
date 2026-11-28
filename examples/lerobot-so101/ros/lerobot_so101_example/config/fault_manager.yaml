@@ -9,3 +9,33 @@ fault_manager:
     confirmation_threshold: -1
     healing_enabled: true
     healing_threshold: 0
+
+    # One recording (MCAP) per confirmed fault, on every confirmation, with both
+    # sides: the robot's ROS 2 topics, and what the LeRobot policy got and did
+    # (lerobot-medkit's topics on the policy app, config/lerobot_medkit.yaml).
+    snapshots.recapture_cooldown_sec: 0.0
+    # The runner clears EPISODE_FAILED before each attempt: keep the recordings of
+    # the cleared occurrences.
+    snapshots.retain_on_clear: true
+    snapshots.rosbag.enabled: true
+    snapshots.rosbag.format: mcap
+    # Every topic on the graph, subscribed as it appears: the LeRobot topics exist
+    # only while lerobot-medkit-rollout runs, and an explicit list stops looking for
+    # a topic 10 s after the fault manager starts. They are, on the policy app
+    # (config/lerobot_medkit.yaml): /lerobot/so101_lerobot/observation/state and
+    # /observation/images/<camera> (after preprocessing), /action (robot units,
+    # before the robot plugin), /inference_ms. The raw images are left out: the
+    # recording keeps their /compressed copies.
+    snapshots.rosbag.topics: all
+    snapshots.rosbag.exclude_topics:
+      - /so101/so101_sim/camera/wrist/image_raw
+      - /so101/so101_sim/camera/overhead/image_raw
+      - /lerobot_medkit/setup
+    snapshots.rosbag.exclude_sensor_topics: false
+    # Seconds of history in each recording, and how long it goes on after the fault.
+    snapshots.rosbag.duration_sec: 60.0
+    snapshots.rosbag.duration_after_sec: 2.0
+    snapshots.rosbag.max_buffer_mb: 512
+    snapshots.rosbag.max_bags_per_fault: 0
+    snapshots.rosbag.max_total_storage_mb: 4000
+    snapshots.rosbag.storage_path: /var/lib/ros2_medkit/rosbags
