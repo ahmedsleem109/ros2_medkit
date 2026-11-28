@@ -10,3 +10,7 @@ lerobot_medkit:
     measure: chunk
     window: 2
   # No frozen_camera: the cameras are ROS 2 topics, watched there by camera_monitor.
+  topics:
+    # The processed images are float32, 0.9 MB per camera per step: one in ten
+    # goes to the recordings, the state, action and inference time every step.
+    image_every: 10
