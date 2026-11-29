@@ -116,6 +116,15 @@ def test_frozen_camera_on_the_node_that_publishes_it(setup):
     assert ('pass', 'CAMERA_OVERHEAD_FROZEN', '/so101/so101_sim') in cleared
 
 
+def test_frozen_camera_is_off_by_default():
+    transport = MemoryTransport()
+    policy = ChunkedPolicy(Clock())
+    attach(policy, {}, robot=robot(), transport=transport)
+    for i in range(100):
+        policy.select_action(batch(7 if i else 6))  # 99 identical frames
+    assert not [e for e in transport.events if 'CAMERA' in e[1]], transport.events
+
+
 def test_configured_camera_source_wins():
     transport = MemoryTransport()
     config = {'frozen_camera': {'identical_frames': 2, 'sources': {'wrist': '/arm/wrist_cam'}}}

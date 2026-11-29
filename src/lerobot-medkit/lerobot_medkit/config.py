@@ -109,9 +109,11 @@ class FrozenCameraConfig:
     """`CAMERA_<NAME>_FROZEN`, on the camera's entity."""
 
     # This many identical frames in a row, as the policy received them, raise the
-    # fault; 0 turns the check off. A camera slower than the loop repeats frames on
-    # purpose (15 fps at 30 Hz: 2 in a row): 30 is a clearly frozen camera.
-    identical_frames: int = 30
+    # fault; 0 (the default) turns the check off. For a camera LeRobot reads itself
+    # (OpenCV, RealSense): a camera on a ROS 2 topic is better watched on that topic.
+    # A camera slower than the loop repeats frames on purpose (15 fps at 30 Hz: 2 in
+    # a row): 30 is a clearly frozen camera.
+    identical_frames: int = 0
     severity: str = 'error'
     # The source_id of each camera's fault, by camera name. For a camera a ROS 2 node
     # publishes: the full name of that node (`/so101/so101_sim`); the gateway lists the

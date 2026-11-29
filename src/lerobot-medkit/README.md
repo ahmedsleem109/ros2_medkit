@@ -14,7 +14,7 @@ it as entities next to the ROS 2 part of the robot:
 All three are external entities: their ids are what faults are reported
 against. They stay after the process ends (the apps then show offline), so
 what was reported for them stays reachable. From inside LeRobot, it reports
-slow inference, frozen camera frames as the policy received them, and a
+slow inference, frozen camera frames as the policy received them (opt-in), and a
 rollout that ends on a fault, each on the entity it is about. Used by
 `examples/lerobot-so101`. Not on PyPI.
 
@@ -111,8 +111,9 @@ alone is not reported: a run that starts on a camera that is still frozen
 leaves the fault raised (by an earlier run, or by another detector of the
 same camera) as it is.
 
-Both checks are on in the shipped config, at values that only a clearly
-broken input reaches: a mean inference above 1000 ms, 30 identical frames.
+Slow inference is on in the shipped config, at a value that only a clearly
+slow model reaches: a mean inference above 1000 ms. The frozen-camera check is
+off (`identical_frames: 0`).
 
 - **Slow inference.** `measure: chunk` times each model inference.
   `measure: step` times each `select_action`, which is what the control loop
@@ -121,11 +122,17 @@ broken input reaches: a mean inference above 1000 ms, 30 identical frames.
   (the monitor warns at `attach()`). Use `chunk` for a slow model, `step` with
   a window of at least `n_action_steps` for a slow loop. One ACT inference took
   79-90 ms on a laptop CPU.
-- **Frozen camera.** A camera slower than the control loop repeats frames on
-  purpose (15 fps at 30 Hz: 2 in a row): set `identical_frames` well above that
+- **Frozen camera.** For a camera LeRobot reads itself (OpenCV, RealSense),
+  where nothing else sees its frames. A camera published on a ROS 2 topic is
+  better watched on that topic, by a node of the robot (the example's
+  `camera_monitor`): it sees the camera whether a policy runs or not, and one
+  detector per camera keeps one view of the fault. 30 is a clearly frozen
+  camera. A camera slower than the control loop repeats frames on purpose
+  (15 fps at 30 Hz: 2 in a row): set `identical_frames` well above that
   ratio. Two image keys that map to the same code (`wrist-left`,
   `wrist_left`) are refused with an error; the second is not checked.
-- **Cost.** Every frame of every step is copied and compared with the last one.
+- **Cost.** With the check on, every frame of every step is copied and compared
+  with the last one.
   Measured on a Ryzen 7 5800H CPU, identical frames (the worst case): +0.36 ms
   per step with 2 cameras at 320x240, +3.2 ms with 3 at 640x480 (float32).
 
@@ -175,7 +182,7 @@ lerobot_medkit:
     setup_topic: /lerobot_medkit/setup
     report_service: /fault_manager/report_fault
   slow_inference: {max_ms: 1000.0, measure: chunk, window: 3, clear_ratio: 0.8, severity: warn}
-  frozen_camera: {identical_frames: 30, severity: error, sources: {}}
+  frozen_camera: {identical_frames: 0, severity: error, sources: {}}
 ```
 
 A bad value (unknown key, wrong type, out of range) raises `ValueError` at

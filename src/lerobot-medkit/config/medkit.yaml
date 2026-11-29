@@ -17,11 +17,12 @@ lerobot_medkit:
     window: 3
     clear_ratio: 0.8
     severity: warn
-  # CAMERA_<NAME>_FROZEN on the camera's entity. On by default: 30
-  # identical frames in a row is a clearly frozen camera (a camera slower than
-  # the loop repeats a frame or two on purpose).
+  # CAMERA_<NAME>_FROZEN on the camera's entity. Off by default: for cameras
+  # LeRobot reads itself (OpenCV, RealSense). A camera on a ROS 2 topic is
+  # better watched on that topic. 30 identical frames in a row is a clearly
+  # frozen camera (a camera slower than the loop repeats a frame or two on purpose).
   frozen_camera:
-    identical_frames: 30    # 0: off
+    identical_frames: 0     # 0: off
     severity: error
     # camera name -> source_id. A camera a ROS 2 node publishes: the node's full name
     # (/so101/so101_sim). Empty: robot.camera_sources, else the component.

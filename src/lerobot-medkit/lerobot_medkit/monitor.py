@@ -21,7 +21,7 @@ has and LeRobot's loops call:
 
 - `reset()`: a new episode.
 - `select_action(batch)`: one control step. Timed (slow_inference, measure
-  'step'); its camera frames are checked (frozen_camera).
+  'step'); its camera frames are checked (frozen_camera, off by default).
 - `predict_action_chunk(batch)`: one model inference. Timed (measure 'chunk').
 
 In lerobot 0.7, 23 policies run their model from `select_action` through
