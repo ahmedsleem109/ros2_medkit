@@ -10,5 +10,8 @@ lerobot_medkit:
     measure: chunk
     window: 2
   # No frozen_camera: the cameras are ROS 2 topics, watched there by camera_monitor.
-  # topics: the defaults. Each camera sends one image a second, its 320x240 taken
-  # down to 80x60 so both stay under the 128 KiB/s budget.
+  topics:
+    # Fixed, not from the robot id: config/medkit_params.yaml lists the image
+    # topics under it for the recordings. Each camera sends one image a second,
+    # its 320x240 taken down to 80x60 so both stay under the 128 KiB/s budget.
+    namespace: /lerobot/example
