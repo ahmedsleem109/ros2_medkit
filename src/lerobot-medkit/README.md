@@ -142,28 +142,46 @@ off (`identical_frames: 0`).
 
 With `topics.enabled` (the default), what the policy got and did goes on
 topics of the policy app, under `topics.namespace` (default
-`/lerobot/<component id, - as _>`), and the gateway plugin lists them on that
-app:
+`/lerobot/<component id as a topic name>`), and the gateway plugin lists them
+on that app. Each part of a name is made a valid ROS 2 token: characters
+other than A-Z a-z 0-9 `_` become `_`, and a part that starts with a digit or
+`_` gets `id_` in front (`--robot.id=101`: `/lerobot/id_101_lerobot`,
+camera `wrist-left`: `observation/images/wrist_left`); two keys that give one
+topic publish the first only, with one error.
+
 
 | Topic | Type | What |
 |---|---|---|
-| `observation/state` | `std_msgs/Float32MultiArray` | the state as `select_action` got it, after LeRobot's preprocessing |
-| `observation/images/<name>` | `sensor_msgs/Image` `32FC3` | each camera, after preprocessing, every `topics.image_every` steps |
-| `action` | `std_msgs/Float32MultiArray` | what `select_action` returned, through the policy's postprocessor: robot units, before the robot plugin turns it into a command |
+| `observation/state` | `std_msgs/Float32MultiArray` | the state as the policy got it, after LeRobot's preprocessing |
+| `observation/images/<name>` | `sensor_msgs/Image` `32FC3` | each camera, after preprocessing, at most once per `image_period_sec`, taken down to fit `image_bytes_per_sec` |
+| `action` | `std_msgs/Float32MultiArray` | the action in robot units, before the robot plugin turns it into a command: with lerobot-medkit-rollout, what LeRobot's inference engine handed the robot (sync and asynchronous engine alike); with `attach()`, what `select_action` returned, through `postprocess` |
 | `inference_ms` | `std_msgs/Float32` | the time of each model inference |
 
 A fault manager that records these next to the robot's ROS 2 topics has both
 sides of a fault in one MCAP (the example does). The topics exist only while
 the policy runs: record them with a mode that subscribes to topics as they
-appear (`snapshots.rosbag.topics: all`), not a fixed list. A processed image is
-float32, about 0.9 MB per 320x240 frame: they are sent every
-`image_every` steps (10 by default), and only while something subscribes.
+appear (`snapshots.rosbag.topics: all`), not a fixed list.
 
-Cost on LeRobot's control thread, measured with the rclpy backend, 2 cameras
-at 320x240 (mean per `select_action` of a stand-in policy, 300 calls, Ryzen 7
-5800H): 0.40 ms with `topics.enabled: false`, 0.54 ms with the defaults and no
-subscriber, 0.83 ms with the defaults and a recorder subscribed, 6.90 ms with
-`image_every: 1` and a recorder subscribed.
+The observation comes from `select_action`, or, with an engine that calls
+`predict_action_chunk` without it (LeRobot's asynchronous engine,
+`--inference.type=rtc`), from that call, on the engine's thread. The engine's
+warmup inferences, whose actions it throws away, are neither published nor
+timed.
+
+A processed image is float32, 3.7 MB for one 640x480 frame, so each camera
+sends at most one per `image_period_sec` (1 s), only while something
+subscribes, every n-th row and column (n as small as fits), taken on the
+tensor before it is copied: all cameras together stay under
+`image_bytes_per_sec` (128 KiB/s, 7.5 MiB a minute). With two 640x480
+cameras that is one 80x60 image of each per second. The fault manager's
+sensor filter drops topics named like images (`exclude_sensor_topics`): list
+the LeRobot image topics in `include_topics` to record them.
+
+- **Cost.** Measured on a Ryzen 7 5800H CPU, rclpy, 30 Hz, two cameras, mean per
+  `select_action` of a stand-in policy over 300 steps: 0.05 ms with topics off;
+  with the defaults 0.39 ms (320x240) and 0.35 ms (640x480) with nothing
+  subscribed, 0.96 ms and 0.83 ms with a subscriber on every topic. The slowest
+  single step was 7.4 ms.
 
 ### Report what your own loop knows
 
@@ -212,7 +230,7 @@ lerobot_medkit:
     report_service: /fault_manager/report_fault
   slow_inference: {max_ms: 1000.0, measure: chunk, window: 3, clear_ratio: 0.8, severity: warn}
   frozen_camera: {identical_frames: 0, severity: error, sources: {}}
-  topics: {enabled: true, namespace: "", image_every: 10}
+  topics: {enabled: true, namespace: "", image_period_sec: 1.0, image_bytes_per_sec: 131072}
 ```
 
 A bad value (unknown key, wrong type, out of range) raises `ValueError` at
