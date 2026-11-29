@@ -28,7 +28,7 @@ the process's signal handlers.
 
 `camera_sources` names, for each camera, the ROS 2 node that publishes its
 images (from the ROS graph, looked up until the graph knows it). lerobot-medkit
-reports a frozen camera on that node's app.
+reports a frozen camera on that node's app, when its frozen-camera check is on.
 """
 
 import logging

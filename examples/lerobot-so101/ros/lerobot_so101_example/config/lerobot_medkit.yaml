@@ -9,7 +9,4 @@ lerobot_medkit:
     max_ms: 300.0
     measure: chunk
     window: 2
-  frozen_camera:
-    # Next to camera_monitor's view of the same topics. The robot plugin names the
-    # node that publishes each camera (robot.camera_sources): the fault goes there.
-    identical_frames: 10
+  # No frozen_camera: the cameras are ROS 2 topics, watched there by camera_monitor.

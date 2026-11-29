@@ -33,9 +33,9 @@ A status goes out once the camera's state is known, then only when it changes.
 It is known once two frames in a row differ (fine), or `frozen_frames`
 identical frames have arrived (frozen): the first frame of a camera that is
 already frozen says nothing, and must not pass the fault. Nothing is repeated:
-the bridge forwards every message, and lerobot-medkit reports the same code on
-the same node from the policy's side, so an OK repeated while the policy still
-sees the camera frozen would pass that fault.
+the bridge forwards every message, and another detector of the same camera
+(lerobot-medkit's frozen-camera check, when it is turned on) reports the same
+code on the same node, so a repeated OK would pass that detector's fault.
 """
 
 import hashlib

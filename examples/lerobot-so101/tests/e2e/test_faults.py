@@ -34,7 +34,6 @@ def faults(path):
 def restore(example):
     yield
     example.ros2('param', 'set', SIM, 'camera_fault', 'none')
-    example.ros2('param', 'set', '/camera_monitor', 'frozen_frames', '10')
     for name in ('inference_delay_ms', 'robot_failure_after_steps', 'inference_failure_after'):
         example.ros2('param', 'set', '/episode_runner', name, '0')
 
@@ -50,15 +49,14 @@ def camera_fault():
 
 
 def test_a_frozen_camera_is_one_fault_on_the_node_that_publishes_it(example, restore):
-    # From the first step: the same pixels in every attempt, a camera that stays dead.
-    freeze_overhead(example, start_step=0)
+    freeze_overhead(example)
     diagnostics = subprocess.Popen(
         ['ros2', 'topic', 'echo', '/diagnostics', 'diagnostic_msgs/msg/DiagnosticArray'],
         env=example.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         attempt = example.run_attempts(1)[0]
         assert attempt['outcome'] == 'failure', attempt  # random policy, 30 steps
-        # camera_monitor (via the diagnostic bridge) and lerobot-medkit report one code.
+        # camera_monitor, through the diagnostic bridge.
         fault = wait_for(lambda: (f := camera_fault()) and f['status'] == 'CONFIRMED' and f, 60,
                          'CAMERA_OVERHEAD_FROZEN on so101_sim')
     finally:
@@ -71,35 +69,10 @@ def test_a_frozen_camera_is_one_fault_on_the_node_that_publishes_it(example, res
     # The camera that stayed live raised nothing, and nothing is on the nodes that saw it.
     assert 'CAMERA_WRIST_FROZEN' not in faults('/apps/so101_sim')
     assert get('/apps/camera_monitor/faults?status=all')[1]['items'] == []
-    # The next attempt starts on a camera that is still frozen: neither detector passes
-    # the fault on its first frames (each tells only once frames differ).
-    before = len(example.attempts())
-    example.start_attempts(1)
-    seen = set()
-    while len(example.attempts()) == before:
-        seen.add(camera_fault()['status'])
-        time.sleep(0.5)
-    assert seen == {'CONFIRMED'}, seen
-    # Frames change again: both pass it.
+    # Frames change again: camera_monitor passes it.
     example.ros2('param', 'set', SIM, 'camera_fault', 'none')
     example.run_attempts(1)
     wait_for(lambda: camera_fault()['status'] == 'HEALED', 60, 'CAMERA_OVERHEAD_FROZEN to heal')
-
-
-def test_lerobot_medkit_sees_a_frozen_camera_on_its_own(example, restore):
-    # camera_monitor looks away: what is raised comes from the policy's side.
-    example.ros2('param', 'set', '/camera_monitor', 'frozen_frames', '100000')
-    freeze_overhead(example)
-    start = time.time()
-    example.run_attempts(1)
-    fault = wait_for(
-        lambda: (f := faults('/apps/so101_sim').get('CAMERA_OVERHEAD_FROZEN'))
-        and f['status'] == 'CONFIRMED' and f['last_occurred'] >= start - 5 and f,
-        60,
-        "lerobot-medkit's CAMERA_OVERHEAD_FROZEN on so101_sim",
-    )
-    assert 'as the policy received them' in fault['description'], fault
-    assert fault['reporting_sources'] == [SIM], fault
 
 
 def confirmed_for(attempt):

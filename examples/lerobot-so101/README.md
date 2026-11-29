@@ -94,17 +94,16 @@ Each fault is reported on the entity it is about, and confirms on its first repo
 | Fault code | On | Raised by | When |
 |---|---|---|---|
 | `EPISODE_FAILED` | `so101-lerobot` | `episode_runner` | an attempt ends without the cube lifted 5 cm; the attempt, its start and end are in the description |
-| `CAMERA_WRIST_FROZEN`, `CAMERA_OVERHEAD_FROZEN` | `so101_sim` | `camera_monitor` on `/diagnostics` (via `diagnostic_bridge`), and lerobot-medkit | 10 identical frames in a row: on the camera's topic (`camera_monitor`), or as the policy received them (lerobot-medkit) |
+| `CAMERA_WRIST_FROZEN`, `CAMERA_OVERHEAD_FROZEN` | `so101_sim` | `camera_monitor` on `/diagnostics` (via `diagnostic_bridge`) | 10 identical frames in a row on the camera's topic |
 | `INFERENCE_SLOW` | `so101-lerobot-policy` | lerobot-medkit | the mean of two inferences above 300 ms |
 | `ROLLOUT_FAILED` | `so101-lerobot` | lerobot-medkit | `lerobot-rollout` ends on a failure: its inference engine (the traceback), a robot I/O error, an exception. A stop (Ctrl-C, SIGTERM, a second one while it stops) is not a failure |
 
-A camera fault belongs to the camera: `camera_monitor` and lerobot-medkit both report it
-with the full name of the node that publishes the images (`/so101/so101_sim`, which the
-robot plugin finds in the ROS graph), not the node that saw the problem. A frozen camera
-is one fault, `CAMERA_<NAME>_FROZEN` on `so101_sim`, from both detectors:
-`camera_monitor` sends a status only when its view changes (and its first one), so no
-repeated OK of its passes a fault lerobot-medkit raised; each passes it when the frames
-it sees change again. A failed attempt is a run of the LeRobot policy on this robot, so it
+A camera fault belongs to the camera: `camera_monitor` reports it with the full name of
+the node that publishes the images (`/so101/so101_sim`), not its own. It watches the
+camera topics, so it sees a frozen camera whether a policy runs or not, and passes the
+fault once two frames in a row differ again. lerobot-medkit's own frozen-camera check
+(off by default, for cameras LeRobot reads itself) is off here: one detector per camera.
+A failed attempt is a run of the LeRobot policy on this robot, so it
 is on the LeRobot component, next to the faults of the camera and the policy in the same
 time window. The component also lists its apps' faults.
 
