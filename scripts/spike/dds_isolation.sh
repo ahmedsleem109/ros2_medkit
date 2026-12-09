@@ -16,7 +16,6 @@ one() {  # $1 mode, $2 run number
   local mode=$1 n=$2 start rc
   start=$(date +%s.%N)
   local body="
-    set -u
     source install/setup.bash
     export ROS_DOMAIN_ID=7 PYTHONUNBUFFERED=1
     # The same fixed port in every copy: only one can bind it unless each has its own netns.
@@ -49,6 +48,8 @@ for mode in shared isolated; do
   python3 - "$OUT/$mode.csv" "$mode" <<'PY'
 import csv, statistics, sys
 rows = list(csv.DictReader(open(sys.argv[1])))
+if not rows:
+    print(f"{sys.argv[2]}: no runs recorded"); sys.exit(0)
 secs = sorted(float(r['seconds']) for r in rows)
 ok = sum(r['rc'] == '0' for r in rows)
 port = sum(r['port'] == 'PORT_OK' for r in rows)
