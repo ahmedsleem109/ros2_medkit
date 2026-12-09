@@ -1,0 +1,64 @@
+# Spike for #921 step 5, on a fork branch only: is a namespace per test enough to
+# isolate DDS and ports on a GitHub runner? See scripts/spike/dds_isolation.sh.
+name: Spike - DDS isolation per test
+
+on:
+  push:
+    branches: [spike/dds-isolation]
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        rmw: [rmw_fastrtps_cpp, rmw_cyclonedds_cpp]
+    container:
+      image: ros:jazzy-ros-base
+      options: --privileged --shm-size=1g
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          .github/scripts/apt-retry.sh install -y iproute2 util-linux bc ros-jazzy-rmw-cyclonedds-cpp
+          source /opt/ros/jazzy/setup.bash
+          for attempt in 1 2 3; do rosdep update && break; sleep 5; done
+          install_deps() {
+            rosdep install --from-paths src --ignore-src -y --skip-keys "lerobot-medkit"
+          }
+          export -f install_deps
+          .github/scripts/apt-retry.sh -- bash -ec install_deps
+
+      - name: Build the fault manager
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --packages-up-to ros2_medkit_fault_manager \
+            --cmake-args -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+
+      - name: Run the spike
+        env:
+          RMW_IMPLEMENTATION: ${{ matrix.rmw }}
+          RUNS: '50'
+          PAR: '4'
+        run: |
+          nproc
+          source /opt/ros/jazzy/setup.bash
+          scripts/spike/dds_isolation.sh
+          echo "### ${{ matrix.rmw }}" >> "$GITHUB_STEP_SUMMARY"
+          cat results/summary.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-${{ matrix.rmw }}
+          path: results/
+          retention-days: 7
