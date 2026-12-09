@@ -1,0 +1,226 @@
+# Measurement on a fork branch only (#921 step 6): the coverage shards with ctest
+# serial (as on main) and 4 at a time. Not for merging.
+name: Measure coverage parallel ctest
+on:
+  push:
+    branches: [measure/coverage-parallel]
+permissions:
+  contents: read
+jobs:
+  coverage:
+    # Push to main only. This job owned CI's critical path in 79% of PR runs at
+    # ~40 min, and what a PR loses by not running it is narrow: its Codecov
+    # upload was already gated to push (see the last step), and the source-tree
+    # half of the coverage-scope gate - the half that catches a new package
+    # compiling C++ without opting into instrumentation - runs on every PR in
+    # quality.yml's format-lint job via check_coverage_packages.sh --static-only.
+    # What moves to main-only is the runtime half, which needs .gcda files and
+    # therefore needs this job's build and test run.
+    #
+    # This was also the only PR job building without -DNDEBUG, so on its own it
+    # would have taken every assert() out of pull request builds - the other
+    # jobs are Release or RelWithDebInfo. ROS2MedkitSanitizers.cmake now passes
+    # -UNDEBUG, which puts the asserts back in the two sanitizer jobs. Those run
+    # ctest -LE linter per package, a superset of the selection here - they do
+    # not skip ros2_medkit_opcua - so the asserts are still exercised against
+    # unit and integration tests on every PR that changes code.
+    #
+    # Sharded because this job reached 89m48s against its 90 minute cap - twelve
+    # seconds - and its test step grew 166% in a month. It is the only test-bearing
+    # job that does not skip ros2_medkit_graph_watchdog, so it alone absorbed the
+    # 24 minute suite the others carved out. Measured test time per package on one
+    # run: integration_tests 1050s, graph_watchdog ~1440s, gateway + fault_manager
+    # 389s, everything else 85s. The shards below follow those numbers.
+    #
+    # Each shard builds the whole workspace, because every package needs its
+    # dependencies built; only the test selection differs. Minutes are free on a
+    # public repository and wall clock is not, so paying for the build four times
+    # to quarter the wall clock is the right trade here.
+    name: coverage (${{ matrix.shard }}, x${{ matrix.ctest_parallel }})
+    runs-on: ubuntu-latest
+    strategy:
+      # Mandatory. With fail-fast a single failing shard cancels the others, and a
+      # cancelled job is indistinguishable from one killed by its cap.
+      fail-fast: false
+      matrix:
+        include:
+          - {shard: integration, select: --packages-select ros2_medkit_integration_tests, ctest_parallel: 1, rmw: ''}
+          - {shard: integration, select: --packages-select ros2_medkit_integration_tests, ctest_parallel: 4, rmw: rmw_cyclonedds_cpp}
+          - {shard: graph-watchdog, select: --packages-select ros2_medkit_graph_watchdog, ctest_parallel: 1, rmw: ''}
+          - {shard: graph-watchdog, select: --packages-select ros2_medkit_graph_watchdog, ctest_parallel: 4, rmw: rmw_cyclonedds_cpp}
+    # Left at 90 deliberately. Measured on the first sharded run: the worst shard
+    # (graph-watchdog) took 3046s, then integration 2663s, gateway 2041s and rest
+    # 1462s, against 86-90 minutes serial before. Lower the cap once a few runs
+    # agree, not from one cold-cache sample. Note the margin guard in
+    # build-and-test does NOT run here: this job caps the job rather than a step,
+    # and a job-level kill stops every remaining step, `if: always()` included, so
+    # there is nothing a guard could report.
+    container:
+      image: ros:jazzy-ros-base
+      # A container gets 64 MB of /dev/shm by default, which is Docker's number and
+      # not a considered one. Fast DDS puts a 512 KB segment plus port files there
+      # per participant - measured at ~0.65 MB - and a participant killed rather
+      # than shut down never gets its segments back. Measured: 15 live
+      # participants take 9.6 MB, and 125 killed ones fill 63 MB. 1g is tmpfs, so
+      # it costs only what is used, against 16 GB of runner memory.
+      options: --shm-size=1g
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ccache
+        run: |
+          .github/scripts/apt-retry.sh install -y ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: /root/.cache/ccache
+          # One entry for the whole matrix, not one per shard: every shard builds
+          # the same workspace with the same flags, so per-shard entries would
+          # quadruple this cache against a 10 GB repository limit and evict the
+          # very entries that keep the builds warm. Concurrent shards racing to
+          # save the same key is benign - the first wins, the rest log it.
+          key: ccache-coverage-${{ github.sha }}
+          restore-keys: |
+            ccache-coverage-
+
+      - name: Install dependencies
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          for attempt in 1 2 3; do rosdep update && break; [ "$attempt" = 3 ] && exit 1; echo "rosdep update attempt $attempt failed, retrying" >&2; sleep 5; done
+          # One retry unit: each attempt refreshes the package index once, then upgrades and installs
+          # from it, so every package comes from the same apt sync.
+          install_deps() {
+            apt-get install -y lcov ros-jazzy-test-msgs ros-jazzy-rmw-cyclonedds-cpp
+            rosdep install --from-paths src --ignore-src -r -y
+          }
+          export -f install_deps
+          .github/scripts/apt-retry.sh -- bash -ec install_deps
+
+      - name: Build packages with coverage
+        env:
+          CCACHE_DIR: /root/.cache/ccache
+          CCACHE_MAXSIZE: 500M
+          CCACHE_SLOPPINESS: pch_defines,time_macros
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          ccache -z
+          colcon build --symlink-install \
+            --packages-skip ros2_medkit_opcua \
+            --cmake-args -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON \
+            --event-handlers console_direct+
+          ccache -s
+          ./scripts/ccache_report.sh coverage
+
+      - name: Run unit and integration tests for coverage
+        env:
+          # As in jazzy-test, where tests also run 4 at a time: Fast DDS on Jazzy can
+          # segfault peer nodes when another node shuts down; Cyclone DDS avoids it.
+          RMW_IMPLEMENTATION: ${{ matrix.rmw }}
+          COLCON_FEATURE_FLAGS: drop_test_deps
+          CTEST_PARALLEL_LEVEL: ${{ matrix.ctest_parallel }}
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          # --return-code-on-test-failure, as in the two other colcon test
+          # invocations in this file. Without it colcon exits 0 whatever the
+          # tests did, so this job ran the full Jazzy suite under a coverage
+          # build and could not fail CI on a failure - it read as a gate
+          # without being one.
+          colcon test --return-code-on-test-failure \
+            ${{ matrix.select }} \
+            --ctest-args -LE linter --output-junit test_results/ctest.junit \
+            --event-handlers console_direct+
+
+          # colcon WARNS and exits 0 on a --packages-select name that does not
+          # exist, so a rename would leave this shard testing nothing while the
+          # merged report still looked complete - another shard's tests execute
+          # the same installed code and put it back in the report.
+          #
+          # Only for --packages-select. The catch-all shard uses --packages-skip,
+          # where the names that follow are the packages it must NOT test - the
+          # first of them is ros2_medkit_opcua, which this job never builds, so
+          # checking them would fail that shard on every run.
+          set -- ${{ matrix.select }}
+          if [ "$1" = "--packages-select" ]; then
+            shift
+            for pkg in "$@"; do
+              if [ -z "$(find "build/${pkg}/test_results" -type f -name '*.xml' 2>/dev/null | head -n 1)" ]; then
+                echo "::error::shard '${{ matrix.shard }}' selected ${pkg} but it produced no test results - the name may have rotted"
+                exit 1
+              fi
+            done
+          fi
+
+      - name: Generate coverage report
+        run: |
+          # --parallel: this single lcov --capture was measured at >99% of the
+          # whole step (13.43 min of 13.50, 17.87 of 17.95) and is otherwise
+          # single-threaded, while --extract, --remove, --list and genhtml
+          # together finish in under six seconds. It forks per .gcda directory,
+          # so the output is the same records from the same gcov runs, only
+          # gathered concurrently.
+          lcov --capture --directory build --output-file coverage.raw.info \
+            --parallel "$(nproc)" \
+            --ignore-errors mismatch,negative,empty,gcov
+
+          if [ ! -s coverage.raw.info ] || ! grep -q 'SF:' coverage.raw.info; then
+            echo "::error::No valid coverage data found in coverage.raw.info"
+            exit 1
+          fi
+
+          # $PWD, not pwd -P: gcov records the path the compiler was given, which
+          # is the logical one. Resolving symlinks here would stop matching.
+          WS="${PWD}"
+          lcov --extract coverage.raw.info \
+            "${WS}/src/*/src/*" \
+            "${WS}/src/*/include/*" \
+            --output-file coverage.extracted.info \
+            --ignore-errors unused,empty
+
+          lcov --remove coverage.extracted.info \
+            '*/vendored/*' \
+            --output-file coverage.info \
+            --ignore-errors unused,empty
+
+          if [ ! -s coverage.info ]; then
+            echo "::error::Filtered coverage.info is empty - no source files matched"
+            exit 1
+          fi
+
+          lcov --list coverage.info
+
+      - name: Upload ctest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-junit-coverage-${{ matrix.shard }}-x${{ matrix.ctest_parallel }}
+          # Read by this run's test-ledger-rows job; kept a few days to look into.
+          # A re-run attempt uploads its own, hence the attempt in the name.
+          retention-days: 7
+          path: build/*/test_results/ctest.junit
+
+      # No completeness gate here: a shard only ever exercises its own packages, so
+      # every shard's tracefile is legitimately partial. The gate runs on the
+      # merged report in coverage-merge below, which is the first place the
+      # question "did every package reach the report" can be asked.
+      - name: Upload this shard's tracefile
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-tracefile-${{ matrix.shard }}-x${{ matrix.ctest_parallel }}
+          path: coverage.info
+          # Long enough to answer a coverage question raised after the weekend:
+          # merging again needs these, and at one day a Monday question could not be
+          # answered from artifacts at all.
+          retention-days: 7
+
+  # The shards each measure their own packages, so no single one of them can
+  # answer "does the report still describe the whole workspace". This job is the
+  # first place that question exists, so the completeness gate, the HTML report
+  # and the Codecov upload all live here rather than being repeated four times
+  # against four partial answers.
