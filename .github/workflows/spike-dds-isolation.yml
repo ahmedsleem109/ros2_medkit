@@ -28,7 +28,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          .github/scripts/apt-retry.sh install -y iproute2 util-linux bc ros-jazzy-rmw-cyclonedds-cpp
+          .github/scripts/apt-retry.sh install -y iproute2 util-linux ros-jazzy-rmw-cyclonedds-cpp
           source /opt/ros/jazzy/setup.bash
           for attempt in 1 2 3; do rosdep update && break; sleep 5; done
           install_deps() {

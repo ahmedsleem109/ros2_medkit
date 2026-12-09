@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 
 one() {  # $1 mode, $2 run number
   local mode=$1 n=$2 start rc
-  start=$(date +%s.%N)
+  start=$(date +%s%N)
   local body="
     source install/setup.bash
     export ROS_DOMAIN_ID=7 PYTHONUNBUFFERED=1
@@ -37,20 +37,20 @@ one() {  # $1 mode, $2 run number
     port=$(bash -c "$body")
     rc=$?
   fi
-  echo "$n,$rc,$(echo "$(date +%s.%N) - $start" | bc),$port" >> "$OUT/$mode.csv"
+  echo "$n,$rc,$(( ($(date +%s%N) - start) / 1000000 )),$port" >> "$OUT/$mode.csv"
 }
 export -f one
 export TEST OUT
 
 for mode in shared isolated; do
-  echo "run,rc,seconds,port" > "$OUT/$mode.csv"
+  echo "run,rc,ms,port" > "$OUT/$mode.csv"
   seq 1 "$RUNS" | xargs -P "$PAR" -I{} bash -c "one $mode {}"
   python3 - "$OUT/$mode.csv" "$mode" <<'PY'
 import csv, statistics, sys
 rows = list(csv.DictReader(open(sys.argv[1])))
 if not rows:
     print(f"{sys.argv[2]}: no runs recorded"); sys.exit(0)
-secs = sorted(float(r['seconds']) for r in rows)
+secs = sorted(int(r['ms']) / 1000.0 for r in rows)
 ok = sum(r['rc'] == '0' for r in rows)
 port = sum(r['port'] == 'PORT_OK' for r in rows)
 p90 = secs[int(0.9 * (len(secs) - 1))]
