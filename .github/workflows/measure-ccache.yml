@@ -29,6 +29,19 @@ jobs:
         with:
           path: /root/.cache/ccache
           key: measure-ccache-cold-${{ github.sha }}-${{ github.run_attempt }}
+      - name: Add stale objects (warm only)
+        if: matrix.pass == 'warm'
+        env:
+          CCACHE_DIR: /root/.cache/ccache
+          CCACHE_MAXSIZE: 1G
+        run: |
+          mkdir -p /tmp/junk
+          for i in $(seq 1 40); do
+            head -c 200000 /dev/urandom | od -An -tx1 | sed 's/^/\/\/ /' > /tmp/junk/j$i.c
+            echo "int f$i(void){return $i;}" >> /tmp/junk/j$i.c
+            ccache gcc -g -c /tmp/junk/j$i.c -o /tmp/junk/j$i.o
+          done
+          echo "MEASURE stale_added_bytes=$(du -sb /root/.cache/ccache | cut -f1)"
       - name: Install dependencies
         run: |
           source /opt/ros/jazzy/setup.bash
@@ -42,7 +55,7 @@ jobs:
       - name: Build packages with coverage
         env:
           CCACHE_DIR: /root/.cache/ccache
-          CCACHE_MAXSIZE: 8G
+          CCACHE_MAXSIZE: 1G
           CCACHE_SLOPPINESS: pch_defines,time_macros
         run: |
           source /opt/ros/jazzy/setup.bash
@@ -56,6 +69,11 @@ jobs:
           ccache -s
           echo "MEASURE ${{ matrix.pass }} dir_bytes=$(du -sb /root/.cache/ccache | cut -f1)"
           ./scripts/ccache_report.sh coverage-${{ matrix.pass }}
+          echo "MEASURE ${{ matrix.pass }} before_evict_bytes=$(du -sb /root/.cache/ccache | cut -f1)"
+          ccache -s -v | grep -iE "files|cache size"
+          ccache --evict-older-than "${SECONDS}s"
+          echo "MEASURE ${{ matrix.pass }} after_evict_bytes=$(du -sb /root/.cache/ccache | cut -f1)"
+          ccache -s -v | grep -iE "files|cache size"
       - name: Save cold cache
         if: matrix.pass == 'cold'
         uses: actions/cache/save@v4
