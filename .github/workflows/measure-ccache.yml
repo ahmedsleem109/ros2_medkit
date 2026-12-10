@@ -1,0 +1,64 @@
+# Measurement on a fork branch only (#921 step 6): how big the coverage ccache
+# gets uncapped, and what a warm build costs at that size. Not for merging.
+name: Measure coverage ccache size
+on:
+  push:
+    branches: [measure/coverage-ccache]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: coverage build (${{ matrix.pass }})
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        pass: [cold, warm]
+    container:
+      image: ros:jazzy-ros-base
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/scripts/apt-retry.sh install -y ccache
+      - name: Cache ccache
+        if: matrix.pass == 'warm'
+        uses: actions/cache/restore@v4
+        with:
+          path: /root/.cache/ccache
+          key: measure-ccache-cold-${{ github.sha }}-${{ github.run_attempt }}
+      - name: Install dependencies
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          for attempt in 1 2 3; do rosdep update && break; sleep 5; done
+          install_deps() {
+            apt-get install -y lcov ros-jazzy-test-msgs ros-jazzy-rmw-cyclonedds-cpp
+            rosdep install --from-paths src --ignore-src -r -y
+          }
+          export -f install_deps
+          .github/scripts/apt-retry.sh -- bash -ec install_deps
+      - name: Build packages with coverage
+        env:
+          CCACHE_DIR: /root/.cache/ccache
+          CCACHE_MAXSIZE: 8G
+          CCACHE_SLOPPINESS: pch_defines,time_macros
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          ccache -z
+          start=$(date +%s)
+          colcon build --symlink-install \
+            --packages-skip ros2_medkit_opcua \
+            --cmake-args -DCMAKE_BUILD_TYPE=Debug -DENABLE_COVERAGE=ON \
+            --event-handlers console_direct+
+          echo "MEASURE ${{ matrix.pass }} build_seconds=$(( $(date +%s) - start ))"
+          ccache -s
+          echo "MEASURE ${{ matrix.pass }} dir_bytes=$(du -sb /root/.cache/ccache | cut -f1)"
+          ./scripts/ccache_report.sh coverage-${{ matrix.pass }}
+      - name: Save cold cache
+        if: matrix.pass == 'cold'
+        uses: actions/cache/save@v4
+        with:
+          path: /root/.cache/ccache
+          key: measure-ccache-cold-${{ github.sha }}-${{ github.run_attempt }}
