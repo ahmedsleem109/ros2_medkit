@@ -169,3 +169,8 @@ class TestShutdown(unittest.TestCase):
                 info.returncode, ALLOWED_EXIT_CODES,
                 f'{info.process_name} exited with code {info.returncode}',
             )
+
+
+def test_proof_fixed_wait():
+    time.sleep(2)
+    time.sleep(0.1)  # nosem

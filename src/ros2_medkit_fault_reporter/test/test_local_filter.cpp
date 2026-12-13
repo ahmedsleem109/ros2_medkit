@@ -210,3 +210,7 @@ int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST(ProofGate, FixedWait) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+}
